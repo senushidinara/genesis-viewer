@@ -356,14 +356,27 @@ function Index() {
                 <span>Day {day.day} · Week {day.week}</span>
                 <span className="hidden sm:inline">{dayIdx + 1} / {DAYS.length}</span>
               </div>
-              <input
-                type="range"
-                min={0} max={DAYS.length - 1} step={1}
-                value={dayIdx}
-                onInput={(e) => setDayIdx(parseInt((e.target as HTMLInputElement).value))}
-                onChange={(e) => setDayIdx(parseInt(e.target.value))}
-                className="w-full accent-primary mt-1"
-              />
+              <div className="relative mt-1">
+                <input
+                  type="range"
+                  min={0} max={DAYS.length - 1} step={1}
+                  value={dayIdx}
+                  onInput={(e) => setDayIdx(parseInt((e.target as HTMLInputElement).value))}
+                  onChange={(e) => setDayIdx(parseInt(e.target.value))}
+                  className="w-full accent-primary relative z-10"
+                />
+                {/* Week chapter markers */}
+                <div className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 h-0">
+                  {weekStarts.map((w) => (
+                    <span
+                      key={w.week}
+                      className="absolute -top-[3px] h-1.5 w-[2px] bg-primary/70 rounded-sm"
+                      style={{ left: `${(w.i / (DAYS.length - 1)) * 100}%` }}
+                      title={`Week ${w.week}`}
+                    />
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="hidden md:flex items-center gap-1">
@@ -378,11 +391,29 @@ function Index() {
             </div>
           </div>
 
+          {/* Week chapter jump row */}
+          <div className="mt-2 flex items-center gap-1.5">
+            {weekStarts.map((w) => (
+              <button
+                key={w.week}
+                onClick={() => setDayIdx(w.i)}
+                className={`rounded-md px-2 py-0.5 mono text-[9px] uppercase tracking-wider transition
+                  ${day.week === w.week ? "bg-primary/25 text-primary border border-primary/40" : "bg-white/5 hover:bg-white/10 text-muted-foreground border border-transparent"}`}
+              >
+                Week {w.week}
+              </button>
+            ))}
+            <span className="mono text-[9px] text-muted-foreground/60 ml-auto hidden md:inline">
+              ← → step · space play · 1-4 jump week
+            </span>
+          </div>
+
           {/* Day chips row - horizontal scroll */}
-          <div className="mt-2.5 flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
+          <div ref={chipStripRef} className="mt-2 flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
             {DAYS.map((d, i) => (
               <button
                 key={d.day}
+                data-day={i}
                 onClick={() => setDayIdx(i)}
                 className={`shrink-0 rounded-lg px-2 py-1.5 min-w-[54px] text-left transition
                   ${i === dayIdx
@@ -394,6 +425,7 @@ function Index() {
               </button>
             ))}
           </div>
+
         </div>
       </div>
     </main>
