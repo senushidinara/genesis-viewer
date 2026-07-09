@@ -1,30 +1,13 @@
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { buildDayScene, type DaySceneBuild, type DaySceneLabel } from "@/lib/embryo-day-scenes";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Environment, Html, OrbitControls } from "@react-three/drei";
+import { Bloom, EffectComposer, SMAA } from "@react-three/postprocessing";
+import { buildDayScene, type DaySceneBuild } from "@/lib/embryo-day-scenes";
 import { STAGES, type StageId } from "@/lib/embryo-stages";
 
-function tuneMeshQuality(root: THREE.Object3D) {
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    if (!m) return;
-    const arr = Array.isArray(m) ? m : [m];
-    for (const mm of arr) {
-      mm.dithering = true;
-    }
-  });
-}
-
-
 type Plane = "sagittal" | "transverse" | "coronal";
-interface Screen {
-  x: number;
-  y: number;
-  visible: boolean;
-}
+type LabelInfo = { key: string; text: string; description: string };
 
 export function EmbryoScene({
   day,
@@ -34,358 +17,310 @@ export function EmbryoScene({
   sliceDepth,
   onLabels,
   selectedLabel,
+  onSelectLabel,
 }: {
   day: number;
   xray: boolean;
   explode: number;
   slicePlane: Plane | "off";
   sliceDepth: number;
-  onLabels: (labels: { key: string; text: string; screen: Screen; description: string }[]) => void;
+  onLabels: (labels: LabelInfo[]) => void;
   selectedLabel: string | null;
+  onSelectLabel: (key: string | null) => void;
 }) {
-  const mountRef = useRef<HTMLDivElement>(null);
-  const stateRef = useRef<{
-    renderer: THREE.WebGLRenderer;
-    scene: THREE.Scene;
+  return (
+    <div className="absolute inset-0 touch-none">
+      <Canvas
+        shadows
+        dpr={[1, 2]}
+        gl={{ antialias: true, alpha: true, powerPreference: "high-performance", localClippingEnabled: true }}
+        camera={{ position: [0, 0, 8], fov: 42, near: 0.1, far: 100 }}
+        onCreated={({ gl }) => {
+          gl.toneMapping = THREE.ACESFilmicToneMapping;
+          gl.toneMappingExposure = 1.05;
+          gl.setClearColor(0x000000, 0);
+        }}
+      >
+        <Suspense fallback={null}>
+          <SceneContents
+            day={day}
+            xray={xray}
+            explode={explode}
+            slicePlane={slicePlane}
+            sliceDepth={sliceDepth}
+            onLabels={onLabels}
+            selectedLabel={selectedLabel}
+            onSelectLabel={onSelectLabel}
+          />
+        </Suspense>
+        <OrbitControls
+          enablePan={false}
+          enableDamping
+          dampingFactor={0.08}
+          minDistance={2.5}
+          maxDistance={18}
+          rotateSpeed={0.85}
+          zoomSpeed={0.9}
+          makeDefault
+        />
+        <EffectComposer multisampling={0} enableNormalPass={false}>
+          <Bloom intensity={0.55} luminanceThreshold={0.55} luminanceSmoothing={0.35} mipmapBlur />
+          <SMAA />
+        </EffectComposer>
+      </Canvas>
+    </div>
+  );
+}
+
+function SceneContents({
+  day,
+  xray,
+  explode,
+  slicePlane,
+  sliceDepth,
+  onLabels,
+  selectedLabel,
+  onSelectLabel,
+}: {
+  day: number;
+  xray: boolean;
+  explode: number;
+  slicePlane: Plane | "off";
+  sliceDepth: number;
+  onLabels: (labels: LabelInfo[]) => void;
+  selectedLabel: string | null;
+  onSelectLabel: (key: string | null) => void;
+}) {
+  const { camera, gl, controls } = useThree() as unknown as {
     camera: THREE.PerspectiveCamera;
-    stageGroup: THREE.Group;
-    prevBuild: DaySceneBuild | null;
-    prevGroup: THREE.Group | null;
-    prevOpacity: number;
-    build: DaySceneBuild | null;
-    buildOpacity: number;
-    clippingPlane: THREE.Plane;
-    slicePlaneMesh: THREE.Mesh;
-    labels: DaySceneLabel[];
-    dispose: () => void;
-    rotX: number;
-    rotY: number;
-    targetRotX: number;
-    targetRotY: number;
-    dragging: boolean;
-    lastX: number;
-    lastY: number;
-    zoom: number;
-    xray: boolean;
-    explode: number;
-    slicePlane: Plane | "off";
-    sliceDepth: number;
-    onLabels: typeof onLabels;
-    selectedLabel: string | null;
-    dayStartT: number;
-  } | null>(null);
+    gl: THREE.WebGLRenderer;
+    controls: { target: THREE.Vector3; update: () => void } | null;
+  };
 
-  useEffect(() => {
-    const mount = mountRef.current;
-    if (!mount) return;
+  // Two-scene crossfade
+  const [{ current, previous }, setBuilds] = useState<{ current: DaySceneBuild | null; previous: DaySceneBuild | null }>({
+    current: null,
+    previous: null,
+  });
+  const opacity = useRef({ curr: 1, prev: 0 });
+  const dayStartT = useRef(0);
+  const prevStartT = useRef(0);
+  const clock = useRef(new THREE.Clock());
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.5));
-    renderer.setSize(mount.clientWidth, mount.clientHeight);
-    renderer.localClippingEnabled = true;
-    renderer.setClearColor(0x000000, 0);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    mount.appendChild(renderer.domElement);
+  // Clipping plane (shared) — kept in a stable ref
+  const clipPlane = useRef(new THREE.Plane(new THREE.Vector3(1, 0, 0), 100));
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      45,
-      mount.clientWidth / mount.clientHeight,
-      0.1,
-      100,
-    );
-    camera.position.set(0, 0, 8);
-
-    scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-    const hemi = new THREE.HemisphereLight(0xfff3fb, 0x24111b, 0.45);
-    scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xffe4f0, 1.4);
-    key.position.set(4, 5, 6);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.radius = 2;
-    scene.add(key);
-    const rim = new THREE.DirectionalLight(0x88ccff, 0.9);
-    rim.position.set(-5, -3, -4);
-    rim.castShadow = true;
-    rim.shadow.mapSize.set(1024, 1024);
-    scene.add(rim);
-    const fill = new THREE.PointLight(0xff88bb, 0.7, 20);
-    fill.position.set(-3, 2, 3);
-    scene.add(fill);
-
-    const stageGroup = new THREE.Group();
-    scene.add(stageGroup);
-
-    const clippingPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 100);
-    const slicePlaneMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(7, 7),
-      new THREE.MeshBasicMaterial({
-        color: 0xff3d8a,
-        transparent: true,
-        opacity: 0.18,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    slicePlaneMesh.visible = false;
-    scene.add(slicePlaneMesh);
-
-    const st: NonNullable<typeof stateRef.current> = {
-      renderer,
-      scene,
-      camera,
-      stageGroup,
-      prevBuild: null,
-      prevGroup: null,
-      prevOpacity: 0,
-      build: null,
-      buildOpacity: 1,
-      clippingPlane,
-      slicePlaneMesh,
-      labels: [],
-      rotX: 0.1,
-      rotY: 0.4,
-      targetRotX: 0.1,
-      targetRotY: 0.4,
-      dragging: false,
-      lastX: 0,
-      lastY: 0,
-      zoom: 8,
-      xray: false,
-      explode: 0,
-      slicePlane: "off",
-      sliceDepth: 0,
-      onLabels,
-      selectedLabel: null,
-      dispose: () => {},
-      dayStartT: 0,
-    };
-    stateRef.current = st;
-
-    const el = renderer.domElement;
-    const onDown = (e: PointerEvent) => {
-      st.dragging = true;
-      st.lastX = e.clientX;
-      st.lastY = e.clientY;
-      el.setPointerCapture(e.pointerId);
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!st.dragging) return;
-      const dx = e.clientX - st.lastX;
-      const dy = e.clientY - st.lastY;
-      st.lastX = e.clientX;
-      st.lastY = e.clientY;
-      st.targetRotY += dx * 0.01;
-      st.targetRotX += dy * 0.01;
-      st.targetRotX = Math.max(-1.2, Math.min(1.2, st.targetRotX));
-    };
-    const onUp = (e: PointerEvent) => {
-      st.dragging = false;
-      try {
-        el.releasePointerCapture(e.pointerId);
-      } catch {
-        /* noop */
-      }
-    };
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      st.zoom = Math.max(4, Math.min(16, st.zoom + Math.sign(e.deltaY) * 0.6));
-    };
-    el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-    el.addEventListener("pointercancel", onUp);
-    el.addEventListener("wheel", onWheel, { passive: false });
-
-    const ro = new ResizeObserver(() => {
-      const w = mount.clientWidth,
-        h = mount.clientHeight;
-      renderer.setSize(w, h);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-    });
-    ro.observe(mount);
-
-    let raf = 0;
-    const clock = new THREE.Clock();
-    const tmpV = new THREE.Vector3();
-
-
-
-    const applyOpacity = (root: THREE.Object3D, mult: number) => {
-      root.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (!m) return;
-        const arr = Array.isArray(m) ? m : [m];
-        for (const mm of arr) {
-          const anyM = mm as THREE.Material & { opacity?: number; userData: { baseOp?: number } };
-          if (anyM.userData.baseOp == null) anyM.userData.baseOp = anyM.opacity ?? 1;
-          anyM.transparent = true;
-          anyM.opacity = (anyM.userData.baseOp ?? 1) * mult;
-        }
-      });
-    };
-
-    const tick = () => {
-      const t = clock.getElapsedTime();
-      st.rotX += (st.targetRotX - st.rotX) * 0.12;
-      st.rotY += (st.targetRotY - st.rotY) * 0.12;
-      stageGroup.rotation.x = st.rotX;
-      stageGroup.rotation.y = st.rotY;
-      camera.position.z += (st.zoom - camera.position.z) * 0.1;
-
-      // Crossfade
-      if (st.prevGroup) {
-        st.prevOpacity -= 0.05;
-        applyOpacity(st.prevGroup, Math.max(0, st.prevOpacity));
-        if (st.prevOpacity <= 0) {
-          stageGroup.remove(st.prevGroup);
-          st.prevGroup.traverse((o) => {
-            const mesh = o as THREE.Mesh;
-            if (mesh.geometry) mesh.geometry.dispose?.();
-          });
-          st.prevGroup = null;
-          st.prevBuild = null;
-        }
-      }
-      if (st.build && st.buildOpacity < 1) {
-        st.buildOpacity = Math.min(1, st.buildOpacity + 0.06);
-        applyOpacity(st.build.group, st.buildOpacity);
-      }
-
-      const localT = t - st.dayStartT;
-      if (st.build?.update) st.build.update(localT);
-      if (st.prevBuild?.update) st.prevBuild.update(t);
-
-      if (st.build) {
-        for (const ex of st.build.explodable) {
-          const off = ex.dir.clone().multiplyScalar(st.explode * 1.5);
-          ex.mesh.position.copy(ex.base).add(off);
-        }
-      }
-
-      if (st.build) {
-        const outerFactor = st.xray ? 0.15 : 1;
-        for (const m of st.build.outerMeshes) {
-          const anyM = m.material as THREE.MeshPhysicalMaterial & {
-            userData: { xrayBase?: number };
-          };
-          if (anyM.userData.xrayBase == null)
-            anyM.userData.xrayBase = anyM.userData.baseOp ?? anyM.opacity;
-          const desired = (anyM.userData.xrayBase ?? 1) * outerFactor * st.buildOpacity;
-          anyM.transparent = true;
-          anyM.opacity += (desired - anyM.opacity) * 0.15;
-        }
-      }
-
-      // slicing plane
-      if (st.slicePlane === "off") {
-        st.clippingPlane.constant = 100;
-        slicePlaneMesh.visible = false;
-      } else {
-        slicePlaneMesh.visible = true;
-        const n = new THREE.Vector3();
-        if (st.slicePlane === "sagittal") n.set(1, 0, 0);
-        else if (st.slicePlane === "coronal") n.set(0, 0, 1);
-        else n.set(0, 1, 0);
-        st.clippingPlane.normal.copy(n);
-        st.clippingPlane.constant = -st.sliceDepth * 2.5;
-        slicePlaneMesh.position.copy(n.clone().multiplyScalar(st.sliceDepth * 2.5));
-        slicePlaneMesh.lookAt(slicePlaneMesh.position.clone().add(n));
-      }
-      if (st.build) {
-        st.build.group.traverse((o) => {
-          const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-          if (!m) return;
-          const arr = Array.isArray(m) ? m : [m];
-          for (const mm of arr) {
-            mm.clippingPlanes = st.slicePlane === "off" ? [] : [st.clippingPlane];
-            mm.clipShadows = true;
-          }
-        });
-      }
-
-      renderer.render(scene, camera);
-
-      const w = mount.clientWidth,
-        h = mount.clientHeight;
-      const out: { key: string; text: string; screen: Screen; description: string }[] = [];
-      for (const lb of st.labels) {
-        tmpV.copy(lb.position).applyMatrix4(stageGroup.matrixWorld);
-        const proj = tmpV.clone().project(camera);
-        const x = (proj.x * 0.5 + 0.5) * w;
-        const y = (-proj.y * 0.5 + 0.5) * h;
-        const visible = proj.z > -1 && proj.z < 1;
-        out.push({
-          key: lb.key,
-          text: lb.text,
-          description: lb.description,
-          screen: { x, y, visible },
-        });
-      }
-      st.onLabels(out);
-
-      raf = requestAnimationFrame(tick);
-    };
-    tick();
-
-    st.dispose = () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onUp);
-      el.removeEventListener("wheel", onWheel);
-      renderer.dispose();
-      mount.removeChild(renderer.domElement);
-    };
-
-    return () => st.dispose();
-  }, []); // eslint-disable-line
-
-  // rebuild on day change with crossfade
-  useEffect(() => {
-    const st = stateRef.current;
-    if (!st) return;
-    // Move current to prev
-    if (st.build) {
-      st.prevBuild = st.build;
-      st.prevGroup = st.build.group;
-      st.prevOpacity = st.buildOpacity;
+  // Compute a target camera distance for each day so scenes never feel identical
+  const targetDist = useMemo(() => {
+    if (!current) return 8;
+    const box = new THREE.Box3().setFromObject(current.group);
+    if (!box.isEmpty()) {
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const fov = (camera.fov * Math.PI) / 180;
+      return Math.max(4.5, Math.min(15, (maxDim / (2 * Math.tan(fov / 2))) * 1.5));
     }
+    return 8;
+  }, [current, camera.fov]);
+
+  // Rebuild on day change
+  useEffect(() => {
     const b = buildDayScene(day);
-    tuneMeshQuality(b.group);
-    st.build = b;
-    st.labels = b.labels;
-    st.buildOpacity = 0;
-    st.stageGroup.add(b.group);
-    // fresh time origin so per-day animations play from start
-    st.dayStartT = performance.now() / 1000;
+    // Tune meshes: cast/receive shadows, mark transparent, prime baseOp
+    b.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.castShadow = true;
+        m.receiveShadow = true;
+      }
+      const mats = (m.material as THREE.Material | THREE.Material[] | undefined);
+      if (!mats) return;
+      const arr = Array.isArray(mats) ? mats : [mats];
+      for (const mm of arr) {
+        const anyM = mm as THREE.Material & { opacity?: number; userData: { baseOp?: number } };
+        if (anyM.userData.baseOp == null) anyM.userData.baseOp = anyM.opacity ?? 1;
+      }
+    });
+
+    setBuilds((s) => ({ current: b, previous: s.current }));
+    opacity.current.curr = 0;
+    opacity.current.prev = 1;
+    prevStartT.current = dayStartT.current;
+    dayStartT.current = clock.current.getElapsedTime();
+
+    // Emit label metadata (positions handled by drei Html)
+    onLabels(b.labels.map((l) => ({ key: l.key, text: l.text, description: l.description })));
+
+    return () => {
+      // Dispose the previous when it rolls off
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day]);
 
+  // Camera framing lerp target
+  const camTargetDist = useRef(8);
   useEffect(() => {
-    const st = stateRef.current;
-    if (!st) return;
-    st.xray = xray;
-    st.explode = explode;
-    st.slicePlane = slicePlane;
-    st.sliceDepth = sliceDepth;
-    st.onLabels = onLabels;
-    st.selectedLabel = selectedLabel;
-  }, [xray, explode, slicePlane, sliceDepth, onLabels, selectedLabel]);
+    camTargetDist.current = targetDist;
+  }, [targetDist]);
 
-  return <div ref={mountRef} className="absolute inset-0 touch-none" />;
+  useFrame(() => {
+    const t = clock.current.getElapsedTime();
+
+    // Camera distance lerp — keep user's orbit direction, adjust radius
+    const dir = camera.position.clone().normalize();
+    const currentR = camera.position.length();
+    const nextR = currentR + (camTargetDist.current - currentR) * 0.04;
+    camera.position.copy(dir.multiplyScalar(nextR));
+
+    // Crossfade
+    opacity.current.curr = Math.min(1, opacity.current.curr + 0.045);
+    opacity.current.prev = Math.max(0, opacity.current.prev - 0.06);
+
+    // Apply opacity multipliers + xray + clipping to both
+    const apply = (b: DaySceneBuild | null, mult: number) => {
+      if (!b) return;
+      b.group.visible = mult > 0.01;
+      b.group.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        const mats = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (!mats) return;
+        const arr = Array.isArray(mats) ? mats : [mats];
+        const isOuter = b.outerMeshes.includes(mesh);
+        const outerMult = xray && isOuter ? 0.15 : 1;
+        for (const mm of arr) {
+          const anyM = mm as THREE.Material & {
+            opacity: number;
+            transparent: boolean;
+            userData: { baseOp?: number };
+            clippingPlanes?: THREE.Plane[] | null;
+            clipShadows?: boolean;
+          };
+          const base = anyM.userData.baseOp ?? 1;
+          anyM.transparent = true;
+          const target = base * mult * outerMult;
+          anyM.opacity += (target - anyM.opacity) * 0.25;
+          anyM.clippingPlanes = slicePlane === "off" ? [] : [clipPlane.current];
+          anyM.clipShadows = true;
+        }
+      });
+      // Explode
+      for (const ex of b.explodable) {
+        const off = ex.dir.clone().multiplyScalar(explode * 1.5);
+        ex.mesh.position.copy(ex.base).add(off);
+      }
+      // Per-day animation
+      const localT = b === current ? t - dayStartT.current : t - prevStartT.current;
+      b.update?.(localT);
+    };
+
+    apply(current, opacity.current.curr);
+    apply(previous, opacity.current.prev);
+
+    // When prev fully faded, dispose
+    if (previous && opacity.current.prev <= 0) {
+      previous.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose?.();
+      });
+      setBuilds((s) => ({ current: s.current, previous: null }));
+    }
+
+    // Slicing plane normal
+    if (slicePlane !== "off") {
+      const n = new THREE.Vector3();
+      if (slicePlane === "sagittal") n.set(1, 0, 0);
+      else if (slicePlane === "coronal") n.set(0, 0, 1);
+      else n.set(0, 1, 0);
+      clipPlane.current.normal.copy(n);
+      clipPlane.current.constant = -sliceDepth * 2.5;
+    } else {
+      clipPlane.current.constant = 100;
+    }
+
+    // Keep OrbitControls target at origin
+    if (controls) controls.target.set(0, 0, 0);
+  });
+
+  useEffect(() => {
+    gl.localClippingEnabled = true;
+  }, [gl]);
+
+  return (
+    <>
+      {/* Lighting */}
+      <ambientLight intensity={0.25} />
+      <hemisphereLight args={[0xfff3fb, 0x24111b, 0.35]} />
+      <directionalLight
+        position={[4, 5, 6]}
+        intensity={1.2}
+        color={0xffe4f0}
+        castShadow
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+      />
+      <directionalLight position={[-5, -3, -4]} intensity={0.55} color={0x88ccff} />
+      <pointLight position={[-3, 2, 3]} intensity={0.5} color={0xff88bb} />
+      <Environment preset="city" background={false} environmentIntensity={0.35} />
+
+      {/* Scene groups */}
+      {previous && <primitive object={previous.group} />}
+      {current && (
+        <>
+          <primitive object={current.group} />
+          {current.labels.map((lb) => (
+            <Html
+              key={lb.key}
+              position={lb.position}
+              center
+              distanceFactor={9}
+              zIndexRange={[40, 0]}
+              occlude={[current.group]}
+              style={{ pointerEvents: "auto" }}
+            >
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectLabel(selectedLabel === lb.key ? null : lb.key);
+                }}
+                className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium mono transition backdrop-blur-md
+                  ${
+                    selectedLabel === lb.key
+                      ? "border-primary bg-primary text-primary-foreground shadow-[0_0_18px_rgb(255_100_170/0.55)]"
+                      : "border-white/30 bg-black/55 text-white/90 hover:border-primary/70"
+                  }`}
+              >
+                <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-primary align-middle" />
+                {lb.text}
+              </button>
+            </Html>
+          ))}
+        </>
+      )}
+
+      {/* Slicing plane visualizer */}
+      {slicePlane !== "off" && <SlicePlane plane={slicePlane} depth={sliceDepth} />}
+    </>
+  );
+}
+
+function SlicePlane({ plane, depth }: { plane: Plane; depth: number }) {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(() => {
+    const m = ref.current;
+    if (!m) return;
+    const n = new THREE.Vector3();
+    if (plane === "sagittal") n.set(1, 0, 0);
+    else if (plane === "coronal") n.set(0, 0, 1);
+    else n.set(0, 1, 0);
+    m.position.copy(n.clone().multiplyScalar(depth * 2.5));
+    m.lookAt(m.position.clone().add(n));
+  });
+  return (
+    <mesh ref={ref}>
+      <planeGeometry args={[7, 7]} />
+      <meshBasicMaterial color={0xff3d8a} transparent opacity={0.15} side={THREE.DoubleSide} depthWrite={false} />
+    </mesh>
+  );
 }
 
 export { STAGES };
