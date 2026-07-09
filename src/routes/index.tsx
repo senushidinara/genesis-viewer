@@ -8,7 +8,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Plane = "sagittal" | "transverse" | "coronal";
-type ProjectedLabel = { key: string; text: string; description: string; screen: { x: number; y: number; visible: boolean } };
+type LabelInfo = { key: string; text: string; description: string };
 type Tab = "overview" | "structure" | "em" | "signaling" | "events" | "molecular" | "clinical";
 
 function Index() {
@@ -17,7 +17,7 @@ function Index() {
   const [explode, setExplode] = useState(0);
   const [slicePlane, setSlicePlane] = useState<Plane | "off">("off");
   const [sliceDepth, setSliceDepth] = useState(0);
-  const [labels, setLabels] = useState<ProjectedLabel[]>([]);
+  const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
 
@@ -27,14 +27,23 @@ function Index() {
   const [panelOpen, setPanelOpen] = useState(true);
 
   const day = DAYS[dayIdx];
-  const onLabels = useCallback((l: ProjectedLabel[]) => setLabels(l), []);
+  const onLabels = useCallback((l: LabelInfo[]) => setLabels(l), []);
   const selectedLabel = labels.find((l) => l.key === selected) ?? null;
+
+  // Auto-scroll active day chip into view
+  const chipStripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = chipStripRef.current;
+    if (!strip) return;
+    const el = strip.querySelector<HTMLElement>(`[data-day="${dayIdx}"]`);
+    el?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [dayIdx]);
 
   // Playback loop — advance day every N ms depending on speed
   const lastTickRef = useRef<number>(0);
   useEffect(() => {
     if (!playing) return;
-    const perStep = 1400 / speed; // ms per day at 1x
+    const perStep = 1600 / speed; // ms per day at 1x
     let raf = 0;
     lastTickRef.current = performance.now();
     const tick = (t: number) => {
@@ -58,16 +67,29 @@ function Index() {
   // Reset label selection when day changes
   useEffect(() => { setSelected(null); }, [dayIdx]);
 
-  // Keyboard controls: ← → to step, space to play/pause
+  // Keyboard controls: ← → to step, space to play/pause, 1-4 jumps to week
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "ArrowRight") { setDayIdx((i) => Math.min(DAYS.length - 1, i + 1)); }
       else if (e.key === "ArrowLeft") { setDayIdx((i) => Math.max(0, i - 1)); }
       else if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      else if (["1","2","3","4"].includes(e.key)) {
+        const wk = parseInt(e.key);
+        const idx = DAYS.findIndex((d) => d.week === wk);
+        if (idx >= 0) setDayIdx(idx);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Week chapter starts for timeline markers
+  const weekStarts = useMemo(() => {
+    const seen = new Set<number>();
+    return DAYS
+      .map((d, i) => ({ i, week: d.week }))
+      .filter((x) => (seen.has(x.week) ? false : (seen.add(x.week), true)));
   }, []);
 
   return (
@@ -80,27 +102,9 @@ function Index() {
         sliceDepth={sliceDepth}
         onLabels={onLabels}
         selectedLabel={selected}
+        onSelectLabel={setSelected}
       />
 
-      {/* Label overlays */}
-      <div className="pointer-events-none absolute inset-0">
-        {labels.map((lb) =>
-          lb.screen.visible ? (
-            <button
-              key={lb.key}
-              onClick={() => setSelected(lb.key === selected ? null : lb.key)}
-              className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-full border px-2.5 py-1 text-[11px] font-medium mono transition
-                ${selected === lb.key
-                  ? "border-primary bg-primary text-primary-foreground shadow-[0_0_20px_rgb(255_100_170/0.5)]"
-                  : "border-white/25 bg-black/45 text-white/90 backdrop-blur-md hover:border-primary/70"}`}
-              style={{ left: lb.screen.x, top: lb.screen.y }}
-            >
-              <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-primary" />
-              {lb.text}
-            </button>
-          ) : null,
-        )}
-      </div>
 
       {/* Header */}
       <header className="pointer-events-none absolute top-0 left-0 right-0 z-10 p-3 md:p-5">
@@ -352,14 +356,27 @@ function Index() {
                 <span>Day {day.day} · Week {day.week}</span>
                 <span className="hidden sm:inline">{dayIdx + 1} / {DAYS.length}</span>
               </div>
-              <input
-                type="range"
-                min={0} max={DAYS.length - 1} step={1}
-                value={dayIdx}
-                onInput={(e) => setDayIdx(parseInt((e.target as HTMLInputElement).value))}
-                onChange={(e) => setDayIdx(parseInt(e.target.value))}
-                className="w-full accent-primary mt-1"
-              />
+              <div className="relative mt-1">
+                <input
+                  type="range"
+                  min={0} max={DAYS.length - 1} step={1}
+                  value={dayIdx}
+                  onInput={(e) => setDayIdx(parseInt((e.target as HTMLInputElement).value))}
+                  onChange={(e) => setDayIdx(parseInt(e.target.value))}
+                  className="w-full accent-primary relative z-10"
+                />
+                {/* Week chapter markers */}
+                <div className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 h-0">
+                  {weekStarts.map((w) => (
+                    <span
+                      key={w.week}
+                      className="absolute -top-[3px] h-1.5 w-[2px] bg-primary/70 rounded-sm"
+                      style={{ left: `${(w.i / (DAYS.length - 1)) * 100}%` }}
+                      title={`Week ${w.week}`}
+                    />
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="hidden md:flex items-center gap-1">
@@ -374,11 +391,29 @@ function Index() {
             </div>
           </div>
 
+          {/* Week chapter jump row */}
+          <div className="mt-2 flex items-center gap-1.5">
+            {weekStarts.map((w) => (
+              <button
+                key={w.week}
+                onClick={() => setDayIdx(w.i)}
+                className={`rounded-md px-2 py-0.5 mono text-[9px] uppercase tracking-wider transition
+                  ${day.week === w.week ? "bg-primary/25 text-primary border border-primary/40" : "bg-white/5 hover:bg-white/10 text-muted-foreground border border-transparent"}`}
+              >
+                Week {w.week}
+              </button>
+            ))}
+            <span className="mono text-[9px] text-muted-foreground/60 ml-auto hidden md:inline">
+              ← → step · space play · 1-4 jump week
+            </span>
+          </div>
+
           {/* Day chips row - horizontal scroll */}
-          <div className="mt-2.5 flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
+          <div ref={chipStripRef} className="mt-2 flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
             {DAYS.map((d, i) => (
               <button
                 key={d.day}
+                data-day={i}
                 onClick={() => setDayIdx(i)}
                 className={`shrink-0 rounded-lg px-2 py-1.5 min-w-[54px] text-left transition
                   ${i === dayIdx
@@ -390,6 +425,7 @@ function Index() {
               </button>
             ))}
           </div>
+
         </div>
       </div>
     </main>
