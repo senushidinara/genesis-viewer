@@ -3,6 +3,22 @@ import * as THREE from "three";
 import { buildDayScene, type DaySceneBuild, type DaySceneLabel } from "@/lib/embryo-day-scenes";
 import { STAGES, type StageId } from "@/lib/embryo-stages";
 
+function tuneMeshQuality(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    if (!m) return;
+    const arr = Array.isArray(m) ? m : [m];
+    for (const mm of arr) {
+      mm.dithering = true;
+    }
+  });
+}
+
+
 type Plane = "sagittal" | "transverse" | "coronal";
 interface Screen {
   x: number;
@@ -202,20 +218,8 @@ export function EmbryoScene({
     let raf = 0;
     const clock = new THREE.Clock();
     const tmpV = new THREE.Vector3();
-    const tuneMeshQuality = (root: THREE.Object3D) => {
-      root.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (!m) return;
-        const arr = Array.isArray(m) ? m : [m];
-        for (const mm of arr) {
-          mm.dithering = true;
-        }
-      });
-    };
+
+
 
     const applyOpacity = (root: THREE.Object3D, mult: number) => {
       root.traverse((o) => {
