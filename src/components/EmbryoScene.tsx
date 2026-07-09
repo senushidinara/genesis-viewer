@@ -274,7 +274,7 @@ function SceneContents({
               center
               distanceFactor={9}
               zIndexRange={[40, 0]}
-              occlude={[current.group]}
+              occlude
               style={{ pointerEvents: "auto" }}
             >
               <button
