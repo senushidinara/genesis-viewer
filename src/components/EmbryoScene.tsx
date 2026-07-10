@@ -4,7 +4,6 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Html, OrbitControls } from "@react-three/drei";
 import { Bloom, EffectComposer, SMAA } from "@react-three/postprocessing";
 import { buildDayScene, type DaySceneBuild } from "@/lib/embryo-day-scenes";
-import { STAGES, type StageId } from "@/lib/embryo-stages";
 
 import { STAGES, type StageId } from "@/lib/embryo-stages";
 
