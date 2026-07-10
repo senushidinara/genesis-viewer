@@ -106,7 +106,9 @@ function SceneContents({
   const opacity = useRef({ curr: 1, prev: 0 });
   const dayStartT = useRef(0);
   const prevStartT = useRef(0);
-  const clock = useRef(new THREE.Clock());
+  // Use useFrame's built-in clock (state.clock) via getElapsedTime on r3f — kept as a ref of last t
+  const nowT = useRef(0);
+
 
   // Clipping plane (shared) — kept in a stable ref
   const clipPlane = useRef(new THREE.Plane(new THREE.Vector3(1, 0, 0), 100));
