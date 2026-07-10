@@ -293,7 +293,7 @@ function SceneContents({
       {current && (
         <>
           <primitive object={current.group} />
-          {current.labels.map((lb) => (
+          {showLabels && current.labels.map((lb) => (
             <Html
               key={lb.key}
               position={lb.position}
