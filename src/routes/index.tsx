@@ -20,6 +20,9 @@ function Index() {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  const [showLabels, setShowLabels] = useState(true);
+  const [resetKey, setResetKey] = useState(0);
+
 
   // Video playback
   const [playing, setPlaying] = useState(false);
