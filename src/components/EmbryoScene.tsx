@@ -58,6 +58,8 @@ export function EmbryoScene({
             onLabels={onLabels}
             selectedLabel={selectedLabel}
             onSelectLabel={onSelectLabel}
+            showLabels={showLabels}
+            resetKey={resetKey}
           />
         </Suspense>
         <OrbitControls
