@@ -262,6 +262,15 @@ function SceneContents({
     gl.localClippingEnabled = true;
   }, [gl]);
 
+  // Reset camera on demand
+  useEffect(() => {
+    if (resetKey === 0) return;
+    camera.position.set(0, 0, camTargetDist.current);
+    camera.lookAt(0, 0, 0);
+    if (controls) { controls.target.set(0, 0, 0); controls.update(); }
+  }, [resetKey, camera, controls]);
+
+
   return (
     <>
       {/* Lighting */}
