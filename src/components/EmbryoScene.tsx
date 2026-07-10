@@ -10,6 +10,9 @@ import { STAGES, type StageId } from "@/lib/embryo-stages";
 type Plane = "sagittal" | "transverse" | "coronal";
 type LabelInfo = { key: string; text: string; description: string };
 
+type Plane = "sagittal" | "transverse" | "coronal";
+type LabelInfo = { key: string; text: string; description: string };
+
 export function EmbryoScene({
   day,
   xray,
@@ -19,6 +22,8 @@ export function EmbryoScene({
   onLabels,
   selectedLabel,
   onSelectLabel,
+  showLabels = true,
+  resetKey = 0,
 }: {
   day: number;
   xray: boolean;
@@ -28,7 +33,10 @@ export function EmbryoScene({
   onLabels: (labels: LabelInfo[]) => void;
   selectedLabel: string | null;
   onSelectLabel: (key: string | null) => void;
+  showLabels?: boolean;
+  resetKey?: number;
 }) {
+
   return (
     <div className="absolute inset-0 touch-none">
       <Canvas
