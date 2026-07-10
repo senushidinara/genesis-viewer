@@ -90,6 +90,8 @@ function SceneContents({
   onLabels,
   selectedLabel,
   onSelectLabel,
+  showLabels,
+  resetKey,
 }: {
   day: number;
   xray: boolean;
@@ -99,6 +101,9 @@ function SceneContents({
   onLabels: (labels: LabelInfo[]) => void;
   selectedLabel: string | null;
   onSelectLabel: (key: string | null) => void;
+  showLabels: boolean;
+  resetKey: number;
+
 }) {
   const { camera, gl, controls } = useThree() as unknown as {
     camera: THREE.PerspectiveCamera;
