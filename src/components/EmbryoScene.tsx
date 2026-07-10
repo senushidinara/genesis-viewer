@@ -6,6 +6,8 @@ import { Bloom, EffectComposer, SMAA } from "@react-three/postprocessing";
 import { buildDayScene, type DaySceneBuild } from "@/lib/embryo-day-scenes";
 import { STAGES, type StageId } from "@/lib/embryo-stages";
 
+import { STAGES, type StageId } from "@/lib/embryo-stages";
+
 type Plane = "sagittal" | "transverse" | "coronal";
 type LabelInfo = { key: string; text: string; description: string };
 
