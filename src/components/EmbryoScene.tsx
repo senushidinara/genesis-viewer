@@ -303,11 +303,9 @@ function SceneContents({
       <pointLight position={[-3, 2, 3]} intensity={0.5} color={0xff88bb} />
       <Environment preset="city" background={false} environmentIntensity={0.35} />
 
-      {/* Scene groups */}
-      {previous && <primitive object={previous.group} />}
+      {/* Scene groups are attached imperatively above; render labels only */}
       {current && (
         <>
-          <primitive object={current.group} />
           {showLabels && current.labels.map((lb) => (
             <Html
               key={lb.key}
