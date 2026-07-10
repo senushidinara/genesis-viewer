@@ -105,10 +105,11 @@ function SceneContents({
   resetKey: number;
 
 }) {
-  const { camera, gl, controls } = useThree() as unknown as {
+  const { camera, gl, controls, scene } = useThree() as unknown as {
     camera: THREE.PerspectiveCamera;
     gl: THREE.WebGLRenderer;
     controls: { target: THREE.Vector3; update: () => void } | null;
+    scene: THREE.Scene;
   };
 
   // Two-scene crossfade
