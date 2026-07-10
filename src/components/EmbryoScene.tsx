@@ -271,6 +271,20 @@ function SceneContents({
     if (controls) { controls.target.set(0, 0, 0); controls.update(); }
   }, [resetKey, camera, controls]);
 
+  // Attach current/previous groups imperatively to avoid dev-tagger data-* props
+  // being applied to <primitive> (which R3F interprets as nested property paths).
+  useEffect(() => {
+    if (!current) return;
+    scene.add(current.group);
+    return () => { scene.remove(current.group); };
+  }, [current, scene]);
+  useEffect(() => {
+    if (!previous) return;
+    scene.add(previous.group);
+    return () => { scene.remove(previous.group); };
+  }, [previous, scene]);
+
+
 
   return (
     <>
