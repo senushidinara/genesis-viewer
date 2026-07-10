@@ -166,8 +166,9 @@ function SceneContents({
     camTargetDist.current = targetDist;
   }, [targetDist]);
 
-  useFrame(() => {
-    const t = clock.current.getElapsedTime();
+  useFrame((state) => {
+    const t = state.clock.getElapsedTime();
+    nowT.current = t;
 
     // Camera distance lerp — keep user's orbit direction, adjust radius
     const dir = camera.position.clone().normalize();
