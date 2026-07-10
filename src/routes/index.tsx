@@ -106,6 +106,8 @@ function Index() {
         onLabels={onLabels}
         selectedLabel={selected}
         onSelectLabel={setSelected}
+        showLabels={showLabels}
+        resetKey={resetKey}
       />
 
 
