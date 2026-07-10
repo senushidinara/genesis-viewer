@@ -10,8 +10,6 @@ import { STAGES, type StageId } from "@/lib/embryo-stages";
 type Plane = "sagittal" | "transverse" | "coronal";
 type LabelInfo = { key: string; text: string; description: string };
 
-type Plane = "sagittal" | "transverse" | "coronal";
-type LabelInfo = { key: string; text: string; description: string };
 
 export function EmbryoScene({
   day,
