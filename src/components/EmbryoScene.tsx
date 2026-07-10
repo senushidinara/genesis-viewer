@@ -149,7 +149,7 @@ function SceneContents({
     opacity.current.curr = 0;
     opacity.current.prev = 1;
     prevStartT.current = dayStartT.current;
-    dayStartT.current = clock.current.getElapsedTime();
+    dayStartT.current = nowT.current;
 
     // Emit label metadata (positions handled by drei Html)
     onLabels(b.labels.map((l) => ({ key: l.key, text: l.text, description: l.description })));
