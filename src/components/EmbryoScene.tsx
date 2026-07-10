@@ -4,10 +4,12 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Html, OrbitControls } from "@react-three/drei";
 import { Bloom, EffectComposer, SMAA } from "@react-three/postprocessing";
 import { buildDayScene, type DaySceneBuild } from "@/lib/embryo-day-scenes";
+
 import { STAGES, type StageId } from "@/lib/embryo-stages";
 
 type Plane = "sagittal" | "transverse" | "coronal";
 type LabelInfo = { key: string; text: string; description: string };
+
 
 export function EmbryoScene({
   day,
@@ -18,6 +20,8 @@ export function EmbryoScene({
   onLabels,
   selectedLabel,
   onSelectLabel,
+  showLabels = true,
+  resetKey = 0,
 }: {
   day: number;
   xray: boolean;
@@ -27,7 +31,10 @@ export function EmbryoScene({
   onLabels: (labels: LabelInfo[]) => void;
   selectedLabel: string | null;
   onSelectLabel: (key: string | null) => void;
+  showLabels?: boolean;
+  resetKey?: number;
 }) {
+
   return (
     <div className="absolute inset-0 touch-none">
       <Canvas
@@ -51,6 +58,8 @@ export function EmbryoScene({
             onLabels={onLabels}
             selectedLabel={selectedLabel}
             onSelectLabel={onSelectLabel}
+            showLabels={showLabels}
+            resetKey={resetKey}
           />
         </Suspense>
         <OrbitControls
@@ -81,6 +90,8 @@ function SceneContents({
   onLabels,
   selectedLabel,
   onSelectLabel,
+  showLabels,
+  resetKey,
 }: {
   day: number;
   xray: boolean;
@@ -90,6 +101,9 @@ function SceneContents({
   onLabels: (labels: LabelInfo[]) => void;
   selectedLabel: string | null;
   onSelectLabel: (key: string | null) => void;
+  showLabels: boolean;
+  resetKey: number;
+
 }) {
   const { camera, gl, controls } = useThree() as unknown as {
     camera: THREE.PerspectiveCamera;
@@ -105,7 +119,9 @@ function SceneContents({
   const opacity = useRef({ curr: 1, prev: 0 });
   const dayStartT = useRef(0);
   const prevStartT = useRef(0);
-  const clock = useRef(new THREE.Clock());
+  // Use useFrame's built-in clock (state.clock) via getElapsedTime on r3f — kept as a ref of last t
+  const nowT = useRef(0);
+
 
   // Clipping plane (shared) — kept in a stable ref
   const clipPlane = useRef(new THREE.Plane(new THREE.Vector3(1, 0, 0), 100));
@@ -146,7 +162,7 @@ function SceneContents({
     opacity.current.curr = 0;
     opacity.current.prev = 1;
     prevStartT.current = dayStartT.current;
-    dayStartT.current = clock.current.getElapsedTime();
+    dayStartT.current = nowT.current;
 
     // Emit label metadata (positions handled by drei Html)
     onLabels(b.labels.map((l) => ({ key: l.key, text: l.text, description: l.description })));
@@ -163,8 +179,9 @@ function SceneContents({
     camTargetDist.current = targetDist;
   }, [targetDist]);
 
-  useFrame(() => {
-    const t = clock.current.getElapsedTime();
+  useFrame((state) => {
+    const t = state.clock.getElapsedTime();
+    nowT.current = t;
 
     // Camera distance lerp — keep user's orbit direction, adjust radius
     const dir = camera.position.clone().normalize();
@@ -245,6 +262,15 @@ function SceneContents({
     gl.localClippingEnabled = true;
   }, [gl]);
 
+  // Reset camera on demand
+  useEffect(() => {
+    if (resetKey === 0) return;
+    camera.position.set(0, 0, camTargetDist.current);
+    camera.lookAt(0, 0, 0);
+    if (controls) { controls.target.set(0, 0, 0); controls.update(); }
+  }, [resetKey, camera, controls]);
+
+
   return (
     <>
       {/* Lighting */}
@@ -267,7 +293,7 @@ function SceneContents({
       {current && (
         <>
           <primitive object={current.group} />
-          {current.labels.map((lb) => (
+          {showLabels && current.labels.map((lb) => (
             <Html
               key={lb.key}
               position={lb.position}

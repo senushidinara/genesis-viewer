@@ -20,6 +20,9 @@ function Index() {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  const [showLabels, setShowLabels] = useState(true);
+  const [resetKey, setResetKey] = useState(0);
+
 
   // Video playback
   const [playing, setPlaying] = useState(false);
@@ -103,6 +106,8 @@ function Index() {
         onLabels={onLabels}
         selectedLabel={selected}
         onSelectLabel={setSelected}
+        showLabels={showLabels}
+        resetKey={resetKey}
       />
 
 
@@ -138,6 +143,13 @@ function Index() {
         <div className="glass rounded-2xl p-2.5 md:p-3 space-y-3">
           <ControlBlock title="View">
             <ToggleRow label="X-Ray" active={xray} onClick={() => setXray(!xray)} />
+            <ToggleRow label="Labels" active={showLabels} onClick={() => setShowLabels(!showLabels)} />
+            <button
+              onClick={() => setResetKey((k) => k + 1)}
+              className="w-full rounded-lg bg-white/5 hover:bg-white/10 px-2 py-1.5 text-[11px] font-medium transition"
+            >
+              Reset view
+            </button>
             <div>
               <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
                 <span>Explode</span><span className="mono">{Math.round(explode * 100)}%</span>
