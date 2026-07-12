@@ -366,8 +366,6 @@ function SlicePlane({ plane, depth }: { plane: Plane; depth: number }) {
   );
 }
 
-// Silence unused-import warnings for useMemo (kept for future use)
-void useMemo;
 
 export { STAGES };
 export type { StageId };
